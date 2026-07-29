@@ -16,6 +16,7 @@ let S = null;              // persisted game state
 let anchor = -1, dir = 'H';
 let pending = [];          // [{idx, letter}]
 let selected = new Set();  // rack indices selected for swap
+let swapMode = false;      // rack taps select for swapping instead of placing
 let lastCells = [], linkedCells = [], previewCells = [];
 
 // ---------- state ----------
@@ -96,20 +97,32 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { clearPending(); return; }
   if (e.key === 'Enter') { commitPlay(); return; }
   if (e.key === 'Backspace') { pending.pop(); render(); updateStatus(); e.preventDefault(); return; }
-  if (anchor < 0 || !/^[a-z]$/i.test(e.key)) return;
-  const letter = e.key.toLowerCase();
+  if (!/^[a-z]$/i.test(e.key)) return;
+  placeLetter(e.key.toLowerCase());
+});
+
+/**
+ * Add one letter to the play being built. Reached by typing, and by tapping a
+ * rack tile — a phone has no keyboard, and the page should still be playable.
+ */
+function placeLetter(letter) {
+  if (anchor < 0) { setStatus('tap a square on the board first', 'no'); return; }
   const used = {}; pending.forEach(p => used[p.letter] = (used[p.letter] || 0) + 1);
   const rack = S.players[S.turn].rack.slice();
   for (const [l, n] of Object.entries(used)) for (let k = 0; k < n; k++) rack.splice(rack.indexOf(l), 1);
-  if (!rack.includes(letter)) { setStatus(`no <b>${letter.toUpperCase()}</b> in rack`, 'no'); return; }
+  if (!rack.includes(letter)) { setStatus(`no <b>${letter.toUpperCase()}</b> left in the rack`, 'no'); return; }
   const cur = pending.length ? pending[pending.length - 1].idx + step() : anchor;
   const cell = nextEmpty(cur);
   if (cell < 0) { setStatus('no room in that direction', 'no'); return; }
   pending.push({ idx: cell, letter });
   render(); updateStatus();
-});
+}
 
-function clearPending() { pending = []; anchor = -1; previewCells = []; render(); setStatus(''); }
+function clearPending() {
+  pending = []; anchor = -1; previewCells = [];
+  swapMode = false; selected.clear();
+  render(); setStatus('');
+}
 
 /**
  * Shows what the play connects to, never what it is worth: seeing the points
@@ -244,9 +257,20 @@ function renderBreakdown(e) {
 
 // ---------- swap / pass ----------
 
+/**
+ * Swapping is a mode because rack taps otherwise place tiles: press once to
+ * start picking, press again to trade the picked tiles in.
+ */
 function swapSelected() {
   if (S.over) return;
-  if (!selected.size) { setStatus('click rack tiles to select them for a swap', 'no'); return; }
+  if (!swapMode) {
+    if (!S.bag.length) { setStatus('the bag is empty — nothing to swap with', 'no'); return; }
+    swapMode = true; selected.clear(); pending = [];
+    setStatus('pick the tiles to trade in, then press Swap again');
+    render(); return;
+  }
+  swapMode = false;
+  if (!selected.size) { setStatus(''); render(); return; }
   if (!S.bag.length) { setStatus('the bag is empty — nothing to swap with', 'no'); return; }
   const me = S.players[S.turn];
   const out = [...selected].map(i => me.rack[i]);
@@ -343,9 +367,15 @@ function render() {
     const used = seen[l] <= (usedCount[l] || 0);
     d.className = 'rtile' + (used ? ' used' : '') + (selected.has(i) ? ' sel' : '');
     d.textContent = l;
-    d.onclick = () => { if (selected.has(i)) selected.delete(i); else selected.add(i); render(); };
+    d.onclick = () => {
+      if (S.over) return;
+      if (swapMode) { selected.has(i) ? selected.delete(i) : selected.add(i); render(); }
+      else placeLetter(l);
+    };
     rk.appendChild(d);
   });
+  document.getElementById('swap').classList.toggle('primary', swapMode);
+  document.getElementById('swap').textContent = swapMode ? 'Swap these' : 'Swap…';
 
   document.getElementById('log').innerHTML = S.log.map(e =>
     `<div class="entry"><span class="pname n${e.player}">${S.players[e.player].name}</span> — <b>${e.word.toUpperCase()}</b> ${e.total ? `+${e.total}` : ''}</div>`
