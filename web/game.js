@@ -407,7 +407,7 @@ setStatus('loading the association table…');
 scorer.load().then(() => {
   document.body.classList.remove('loading');
   document.getElementById('twoletter').textContent = scorer.twoLetterWords().join(' ');
-  setStatus('Click a cell, type letters, press Enter. Click the anchor again to turn it.');
+  setStatus('Tap a square, then type or tap letters from your rack. Tap the square again to turn it.');
   render();
 }).catch(err => {
   setStatus(`could not load the scoring data (${err.message})`, 'no');
