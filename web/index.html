@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semantic Scrabble</title>
+<meta name="description" content="A Scrabble variant where points come from how strongly your word associates with the words it touches.">
+<style>
+  :root {
+    --bg: #14161c; --panel: #1d2029; --cell: #232733; --cell-line: #2c3140;
+    --tile: #e8dcc0; --tile-ink: #22201a; --pending: #ffd66e;
+    --p1: #6db3f2; --p2: #f2a76d; --ink: #d6d9e0; --dim: #8a90a0;
+    --good: #7ddba3; --bad: #e88; --accent: #ffd66e;
+    --cs: 44px;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 14px/1.45 -apple-system, "Segoe UI", sans-serif;
+    display: flex; gap: 18px; padding: 18px; min-height: 100vh;
+  }
+  @media (max-width: 1180px) {
+    body { flex-direction: column; }
+    :root { --cs: min(44px, calc((100vw - 56px) / 15)); }
+    #side { max-width: none !important; }
+  }
+  #boardwrap { flex: 0 0 auto; }
+  #board {
+    display: grid; width: fit-content; grid-template-columns: repeat(15, var(--cs));
+    grid-auto-rows: var(--cs); gap: 2px; background: var(--cell-line);
+    border: 2px solid var(--cell-line); border-radius: 8px; user-select: none;
+  }
+  .cell {
+    background: var(--cell); display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--cs) * .48); font-weight: 700; cursor: pointer; position: relative;
+    border-radius: 3px; text-transform: uppercase;
+  }
+  .cell.tile { background: var(--tile); color: var(--tile-ink); }
+  .cell.tile.p1 { box-shadow: inset 0 0 0 2px var(--p1); }
+  .cell.tile.p2 { box-shadow: inset 0 0 0 2px var(--p2); }
+  .cell.pending { background: var(--pending); color: var(--tile-ink); }
+  .cell.anchor::after {
+    content: attr(data-arrow); position: absolute; right: 3px; bottom: 1px;
+    font-size: 11px; color: var(--dim);
+  }
+  .cell.anchor { outline: 2px solid var(--accent); z-index: 1; }
+  .cell.lastplay { box-shadow: inset 0 0 0 2px var(--good); }
+  .cell.linked::after {
+    content: ""; position: absolute; inset: 1px; border-radius: 3px;
+    border: 2px dashed rgba(125, 219, 163, .55); pointer-events: none;
+  }
+  .cell.preview::before {
+    content: ""; position: absolute; inset: 1px; border-radius: 3px;
+    border: 2px dotted rgba(255, 214, 110, .8); pointer-events: none;
+  }
+  .cell.center::before { content: "★"; position: absolute; color: #3a4156; font-size: 18px; }
+
+  #side { flex: 1 1 auto; max-width: 460px; display: flex; flex-direction: column; gap: 12px; }
+  .box { background: var(--panel); border-radius: 10px; padding: 12px 14px; }
+  h1 { font-size: 17px; letter-spacing: .3px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin-bottom: 8px; }
+  #scores { display: flex; gap: 14px; align-items: baseline; margin-top: 8px; }
+  .score { font-size: 22px; font-weight: 700; }
+  .pname.active { text-decoration: underline; text-underline-offset: 4px; }
+  .pname.n0 { color: var(--p1); } .pname.n1 { color: var(--p2); }
+  #bag { color: var(--dim); margin-left: auto; font-size: 12px; }
+  #gameover { margin-top: 8px; color: var(--accent); }
+
+  #modes { display: flex; gap: 6px; margin-top: 10px; }
+  #modes button { font-size: 12px; padding: 4px 10px; }
+  #modes button.on { background: var(--accent); color: #22201a; font-weight: 600; }
+
+  #rack { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .rtile {
+    width: 38px; height: 42px; background: var(--tile); color: var(--tile-ink);
+    border-radius: 5px; display: flex; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: 700; cursor: pointer; text-transform: uppercase;
+    border: 2px solid transparent;
+  }
+  .rtile.used { opacity: .25; }
+  .rtile.sel { border-color: var(--bad); transform: translateY(-4px); }
+  button {
+    background: #2b3040; color: var(--ink); border: 0; border-radius: 6px;
+    padding: 7px 12px; font: inherit; cursor: pointer;
+  }
+  button:hover { background: #363c50; }
+  button.primary { background: var(--accent); color: #22201a; font-weight: 600; }
+  #status { min-height: 20px; font-size: 13px; color: var(--dim); margin-top: 6px; }
+  #status .word { font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+  #status .ok { color: var(--good); } #status .no { color: var(--bad); }
+
+  #breakdown .row { display: flex; justify-content: space-between; padding: 2px 0; gap: 10px; }
+  #breakdown .pts { font-weight: 700; }
+  .tier { font-size: 11px; color: var(--dim); margin-left: 6px; }
+  .t-brilliant { color: #ffd66e; } .t-strong { color: #7ddba3; }
+  .t-link { color: #6db3f2; } .t-faint { color: #8a90a0; } .t-nolink { color: #555b6b; }
+  #breakdown .total { border-top: 1px solid #333a4c; margin-top: 6px; padding-top: 6px; font-weight: 700; }
+
+  .exrow { display: flex; gap: 6px; margin-bottom: 6px; }
+  .exrow input {
+    flex: 1; background: #262b38; border: 1px solid #333a4c; color: var(--ink);
+    border-radius: 6px; padding: 6px 8px; font: inherit; min-width: 0;
+  }
+  #exout, #pairout { font-size: 13px; }
+  .chip {
+    display: inline-block; background: #262b38; border-radius: 4px;
+    padding: 2px 7px; margin: 2px 3px 2px 0;
+  }
+  .chip b { color: var(--accent); }
+  #log { overflow-y: auto; max-height: 30vh; font-size: 13px; }
+  #log .entry { padding: 5px 0; border-bottom: 1px solid #2a2f3d; }
+  #log .entry:first-child { padding-top: 0; }
+  .help { color: var(--dim); font-size: 12px; margin-top: 6px; }
+  details summary { cursor: pointer; color: var(--dim); font-size: 12px;
+    text-transform: uppercase; letter-spacing: 1px; }
+  details[open] summary { margin-bottom: 8px; }
+  details p { margin-bottom: 8px; }
+  details b { color: var(--ink); }
+  #twoletter { font-size: 12px; color: var(--dim); line-height: 1.9;
+    word-spacing: 4px; text-transform: uppercase; }
+
+  /* While the association table is downloading the board is inert. */
+  body.loading #board, body.loading #rack { opacity: .4; pointer-events: none; }
+</style>
+</head>
+<body class="loading">
+<div id="boardwrap"><div id="board"></div></div>
+<div id="side">
+  <div class="box">
+    <h1>Semantic Scrabble</h1>
+    <div id="scores"></div>
+    <div id="gameover" style="display:none"></div>
+    <div id="modes">
+      <button data-mode="hotseat">Two players</button>
+      <button data-mode="solo">Solo</button>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>Rack — <span id="turnname"></span></h2>
+    <div id="rack"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="primary" id="play">Play (Enter)</button>
+      <button id="clear">Clear (Esc)</button>
+      <button id="swap">Swap selected</button>
+      <button id="pass">Pass</button>
+      <button id="new" style="margin-left:auto">New game</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <div class="box"><h2>Last play</h2><div id="breakdown"><span class="help">No plays yet. The first word can go anywhere.</span></div></div>
+
+  <div class="box">
+    <details>
+      <summary>How to play</summary>
+      <p>Click a cell, type letters, press <b>Enter</b>. Click the anchor cell
+      again to switch between across and down.</p>
+      <p>Tiles have no letter values. A word scores <b>1 per tile placed</b>,
+      plus points for how strongly it <b>associates</b> with every word it
+      touches — and half that for the words those touch in turn. CAT beside DOG
+      is worth far more than CAT beside PYLON. Association is measured from
+      Wikipedia co-occurrence and human word-association experiments, so idioms
+      and apt-but-unusual pairs pay best.</p>
+      <p>Placement follows Scrabble: every string your tiles form, across and
+      down, has to be a real word. The one exception is words meeting
+      <b>end to end</b> in the same line — play MAN right after ISLE and
+      ISLEMAN need not be a word, the two just become neighbours.</p>
+      <p>A word touching nothing at all can go <b>anywhere</b> on the board.</p>
+    </details>
+  </div>
+
+  <div class="box">
+    <details>
+      <summary>Legal two-letter words</summary>
+      <div id="twoletter"></div>
+      <p class="help">Shown deliberately: playing tight should be a puzzle at
+      the board, not a memory test.</p>
+    </details>
+  </div>
+
+  <div class="box">
+    <h2>Scorer explorer</h2>
+    <div class="exrow"><input id="exword" placeholder="word — top associations"><button id="exgo">Go</button></div>
+    <label class="help" style="display:block;margin:0 0 8px">
+      <input type="checkbox" id="exlong"> include words longer than 7
+    </label>
+    <div id="exout"></div>
+    <div class="exrow" style="margin-top:8px">
+      <input id="pa" placeholder="word A">
+      <input id="pb" placeholder="word B">
+      <button id="pairgo">Score</button>
+    </div>
+    <div id="pairout"></div>
+  </div>
+
+  <div class="box"><h2>Move log</h2><div id="log"></div></div>
+</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>

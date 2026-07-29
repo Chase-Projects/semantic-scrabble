@@ -1,0 +1,25 @@
+# Words accepted in modern tournament Scrabble that ENABLE (1997) predates.
+#
+# The shipped dictionary is ENABLE, which is public domain. The two proprietary
+# tournament lists — NASPA's NWL and Collins' CSW — cannot be redistributed, so
+# this file closes the gap by hand where it actually costs a player something.
+#
+# Two-letter words matter far more here than in most word games: sideways
+# strings have to be real words, so the two-letter list is the currency of
+# playing tight. ENABLE has 96 of the 107 two-letter words valid in modern
+# play, and every one it has is on that list — the gap is these eleven.
+#
+# Lines starting with # are ignored. Add more here if you want the dictionary
+# to track a newer list.
+
+da
+ew
+fe
+gi
+ki
+oi
+ok
+po
+qi
+te
+za
